@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "pereiramap",
+  "version": "${version}",
+  "name": "PereiraMap",
+  "description": "Seed discovery, minimap, fullscreen map, waypoints, and world navigation.",
+  "authors": ["pereirajvdev", "KaptainWutax", "19MisterX98", "Conflux Union"],
+  "license": "GPL-3.0",
+  "icon": "assets/pereiramap/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "main": ["pereirajvdev.pereiramap.PereiraMap"],
+    "client": ["pereirajvdev.pereiramap.PereiraMapClient"]
+  },
+  "mixins": ["seedcracker.mixins.json", "confluxmap.mixins.json"],
+  "accessWidener": "pereiraseedcracker.aw",
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "26.3",
+    "fabric-api": "*",
+    "cloth-config": "*"
+  }
+}

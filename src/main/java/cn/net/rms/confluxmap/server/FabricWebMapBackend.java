@@ -1,0 +1,210 @@
+package cn.net.rms.confluxmap.server;
+
+import cn.net.rms.confluxmap.compat.Dimensions;
+import cn.net.rms.confluxmap.compat.MinecraftVersion;
+import cn.net.rms.confluxmap.core.model.DimensionId;
+import cn.net.rms.confluxmap.core.shared.SharedWaypoint;
+import cn.net.rms.confluxmap.core.net.MapRegionSyncSubscribeC2S;
+import cn.net.rms.confluxmap.core.net.MapViewReqC2S;
+import cn.net.rms.confluxmap.core.predict.PredictionDimensions;
+import cn.net.rms.confluxmap.core.predict.WorldPreset;
+import cn.net.rms.confluxmap.nativepredict.McVersions;
+import cn.net.rms.confluxmap.server.web.AbstractWebMapBackend;
+import cn.net.rms.confluxmap.server.web.WebMapManifest;
+import cn.net.rms.confluxmap.server.web.WebMapSnapshot;
+import cn.net.rms.confluxmap.server.web.WebPlayerSnapshot;
+import cn.net.rms.confluxmap.server.web.WebSkinTexture;
+import java.net.URI;
+import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+
+/** Fabric main-thread adapter for the shared HTTP transport. */
+final class FabricWebMapBackend extends AbstractWebMapBackend {
+    private final MinecraftServer server;
+    private final ConfluxMapCompanion companion;
+    private volatile WebMapManifest manifest;
+    private volatile String defaultGameMode;
+    private final cn.net.rms.confluxmap.server.web.WebMapFeatures features;
+    @Override public cn.net.rms.confluxmap.server.web.WebMapFeatures features(){return features;}
+
+    FabricWebMapBackend(final MinecraftServer server, final ConfluxMapCompanion companion) {
+        this.server = server;
+        this.companion = companion;
+        this.defaultGameMode = readDefaultGameMode();
+        features=new cn.net.rms.confluxmap.server.web.WebMapFeatures(companion.config().webMap,
+            companion.webMapImageDirectory(companion.worldIds().get(server).toString()), id -> {
+                final var service = companion.sharedWaypoints();
+                return service != null && service.find(id).isPresent();
+            },
+            companion::saveWebMapConfig, server::execute,
+            text -> server.getPlayerList().getPlayers().forEach(player ->
+                cn.net.rms.confluxmap.compat.ServerAccess.sendSystemMessage(
+                    player, cn.net.rms.confluxmap.compat.Texts.literal(text)
+                )
+            )
+        );
+        features.setWaypointCatalogState(companion::sharedWaypointsEnabled, () -> companion.sharedWaypoints() != null);
+        features.restrictAttachments((actor, id) -> companion.sharedWaypointsEnabled()
+            && companion.sharedWaypoints().find(id)
+                .map(waypoint -> waypoint.publisherId().equals(actor))
+                .orElse(false));
+        this.manifest = buildManifest();
+    }
+
+    @Override
+    public WebMapManifest manifest() {
+        return manifest;
+    }
+
+    void refreshManifest() { manifest = buildManifest(); }
+
+    private WebMapManifest buildManifest() {
+        final String worldgenVersion = MinecraftVersion.current();
+        final java.util.OptionalInt predictionVersion = McVersions.toCubiomes(worldgenVersion);
+        final boolean sharePrediction = companion.config().shareSeed
+            && companion.config().allowBiomeMap
+            && predictionVersion.isPresent();
+        final List<WebMapManifest.Dimension> dimensions = new ArrayList<>();
+        int index = 0;
+        for (final ServerLevel world : server.getAllLevels()) {
+            final DimensionId dimensionId = Dimensions.of(world);
+            final WorldPreset preset = WorldPresetDetector.detect(world);
+            dimensions.add(new WebMapManifest.Dimension(
+                index++, dimensionId.toString(), dimensionId.path(),
+                PredictionDimensions.supported(dimensionId) && preset.predictable(), preset
+            ));
+        }
+        return new WebMapManifest(
+            companion.worldIds().get(server).toString(), worldgenVersion,
+            sharePrediction ? server.overworld().getSeed() : null,
+            sharePrediction ? predictionVersion.getAsInt() : -1,
+            dimensions,
+            new WebMapManifest.Limits(
+                companion.config().maxTilesPerRequest,
+                Math.max(
+                    companion.config().minRequestIntervalMs,
+                    companion.config().webMap.minRequestIntervalMs
+                )
+            ),
+            new WebMapManifest.Presentation(
+                companion.instanceId().toString(),
+                companion.config().webMap.serverDisplayName.isBlank()
+                    ? serverName(server.getMotd(), server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString()) : companion.config().webMap.serverDisplayName,
+                companion.config().webMap.defaultMode,
+                companion.config().webMap.sharePlayers && companion.config().webMap.allowPlayerSearch,
+                companion.config().webMap.allowWaypointSearch
+            )
+        );
+    }
+
+    @Override
+    public void requestTiles(
+        final UUID clientId,
+        final MapViewReqC2S request,
+        final int requestBytes,
+        final Consumer<byte[]> response
+    ) {
+        server.execute(() -> companion.summaries().request(
+            server, clientId, request, requestBytes, true, MessageSender.forwardingTo(response)
+        ));
+    }
+
+    @Override
+    public void subscribeRegions(
+        final UUID clientId,
+        final MapRegionSyncSubscribeC2S request,
+        final Consumer<byte[]> response
+    ) {
+        server.execute(() -> companion.summaries().subscribeRegions(
+            server, clientId, request, MessageSender.forwardingTo(response)
+        ));
+    }
+
+    @Override
+    public void removeClient(final UUID clientId) {
+        server.execute(() -> companion.summaries().remove(clientId));
+    }
+
+    void gameChat(ServerPlayer player,String text){if(!companion.config().webMap.enableChat||!companion.config().webMap.showGameChat)return;features.gameChat(player.getUUID(),player.getName().getString(),text,skin(player));}
+
+    @Override
+    public String defaultGameMode() {
+        return defaultGameMode;
+    }
+
+    private String readDefaultGameMode() {
+        //#if MC>=260100
+        return server.getDefaultGameType().name();
+        //#else
+        //$$ return server.getDefaultGameMode().name();
+        //#endif
+    }
+
+    void updatePlayers() {
+        defaultGameMode = readDefaultGameMode();
+        final List<WebPlayerSnapshot.Player> result = new ArrayList<>();
+        final Map<UUID, URI> currentSkins = new HashMap<>();
+        if (companion.config().webMap.sharePlayers) {
+            for (final ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (companion.webMapHidden(player.getUUID())) continue;
+                result.add(new WebPlayerSnapshot.Player(
+                    player.getUUID().toString(), player.getName().getString(),
+                    Dimensions.indexOf(server, (ServerLevel) player.level()),
+                    player.getX(), player.getZ(),
+                    player.isSpectator() || player.isInvisible()
+                ));
+                final URI skin = skin(player);
+                if (skin != null) currentSkins.put(player.getUUID(), skin);
+            }
+        }
+        final List<WebMapSnapshot.Waypoint> waypoints = new ArrayList<>();
+        if (companion.sharedWaypointsEnabled()) {
+            for (final SharedWaypoint waypoint : companion.sharedWaypoints().snapshot().waypoints()) {
+                final int dimension = Dimensions.indexOf(server, waypoint.dimensionId());
+                if (dimension >= 0) {
+                    waypoints.add(new WebMapSnapshot.Waypoint(
+                        waypoint.id().toString(), waypoint.name(), dimension,
+                        waypoint.x(), waypoint.y(), waypoint.z(), waypoint.colorArgb(),
+                        waypoint.type().name()
+                    ));
+                }
+            }
+        }
+        publish(result, waypoints, currentSkins);
+    }
+
+    private static URI skin(final ServerPlayer player) {
+        try {
+            final Object profile = player.getGameProfile();
+            Method propertiesAccessor;
+            try {
+                propertiesAccessor = profile.getClass().getMethod("properties");
+            } catch (final NoSuchMethodException ignored) {
+                propertiesAccessor = profile.getClass().getMethod("getProperties");
+            }
+            final Object properties = propertiesAccessor.invoke(profile);
+            final Object values = properties.getClass().getMethod("get", Object.class)
+                .invoke(properties, "textures");
+            for (final Object property : (Iterable<?>) values) {
+                Method accessor;
+                try {
+                    accessor = property.getClass().getMethod("value");
+                } catch (final NoSuchMethodException ignored) {
+                    accessor = property.getClass().getMethod("getValue");
+                }
+                return WebSkinTexture.fromProperty((String) accessor.invoke(property));
+            }
+        } catch (final ReflectiveOperationException | ClassCastException ignored) {
+            // Authlib changed GameProfile and Property from beans to records across versions.
+        }
+        return null;
+    }
+}

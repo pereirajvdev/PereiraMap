@@ -1,0 +1,31 @@
+{
+  "required": true,
+  "package": "cn.net.rms.confluxmap.mixin",
+  "compatibilityLevel": "JAVA_$java_version",
+  "mixins": [
+    "VanillaLayeredBiomeSourceAccessor",
+    "BlockEntityTimingMixin",
+    "ServerWorldTimingMixin",
+    "WorldChunkMixin"
+  ],
+  "client": [
+    "ScreenshotLocationMixin",
+    "AgeableMobEntityRendererAccessor",
+    "ChatHudMixin",
+    "GameRendererAccessor",
+    "GameRendererMixin",
+    "ClientChunkManagerMixin",
+    "ClientPlayNetworkHandlerMixin",
+    "InGameHudMixin",
+    "PufferfishEntityRendererAccessor",
+    "ScreenMixin",
+    "StatusEffectHudMixin",
+    "ToastEntryMixin",
+    "ToastHudMixin",
+    "TropicalFishEntityRendererAccessor",
+    "WorldRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

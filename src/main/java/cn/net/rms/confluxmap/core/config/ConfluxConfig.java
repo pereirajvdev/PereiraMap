@@ -432,6 +432,8 @@ public final class ConfluxConfig {
     public boolean portalMarkersEnabled = true;
     public boolean fullscreenNetherPortalsVisible = true;
     public boolean fullscreenEndGatewaysVisible = true;
+    /** Draw collected SeedCracker observations on the fullscreen map. */
+    public boolean seedcrackerFoundStructuresVisible = true;
     /** Draw the portal icon plate at each marker's anchor; the chunk highlight is a separate option. */
     public boolean portalIconsEnabled = true;
     /** Custom nether-portal icon texture (resource location); empty keeps the built-in vanilla stand-in. */
@@ -582,6 +584,7 @@ public final class ConfluxConfig {
         c.portalMarkersEnabled = portalMarkersEnabled;
         c.fullscreenNetherPortalsVisible = fullscreenNetherPortalsVisible;
         c.fullscreenEndGatewaysVisible = fullscreenEndGatewaysVisible;
+        c.seedcrackerFoundStructuresVisible = seedcrackerFoundStructuresVisible;
         c.portalIconsEnabled = portalIconsEnabled;
         c.portalIconTextureNether = portalIconTextureNether;
         c.portalIconTextureEnd = portalIconTextureEnd;

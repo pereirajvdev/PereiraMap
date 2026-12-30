@@ -1,5 +1,10 @@
 package cn.net.rms.confluxmap.mc.ui.screen;
 
+import kaptainwutax.seedcrackerX.SeedCracker;
+import kaptainwutax.seedcrackerX.config.WorldDataScreens;
+import kaptainwutax.seedcrackerX.cracker.storage.WorldDataBlock;
+import kaptainwutax.seedcrackerX.cracker.storage.WorldDataGroup;
+
 import cn.net.rms.confluxmap.ConfluxMapClient;
 import cn.net.rms.confluxmap.bridge.GameBridge;
 import cn.net.rms.confluxmap.bridge.PlayerView;
@@ -1335,6 +1340,24 @@ public final class FullscreenMapScreen extends ConfluxScreen {
         trackExpansionButton(timelineButton);
         annotationTooltips.put(timelineButton, key);
         y += CONTROL_SIZE + CONTROL_GAP;
+        final MapIconButton seedcrackerButton = addRenderableWidget(new MapIconButton(
+            x, y, STRUCTURE_SEARCH_ICON, Texts.literal("Gerenciar estruturas e mundos"),
+            ignored -> openChildScreen(WorldDataScreens.root(this))
+        ));
+        trackExpansionButton(seedcrackerButton);
+        annotationTooltips.put(seedcrackerButton, "Gerenciar estruturas e mundos");
+        y += CONTROL_SIZE + CONTROL_GAP;
+        final MapIconButton foundStructuresButton = addRenderableWidget(new MapIconButton(
+            x, y, MAP_SETTINGS_ICON, Texts.literal("Estruturas encontradas no mapa"), ignored -> {
+                config.seedcrackerFoundStructuresVisible = !config.seedcrackerFoundStructuresVisible;
+                ConfluxMapClient.get().configIo().save(config);
+                rebuildWaypointControls();
+            }
+        ));
+        foundStructuresButton.setSelected(config.seedcrackerFoundStructuresVisible);
+        trackExpansionButton(foundStructuresButton);
+        annotationTooltips.put(foundStructuresButton, "Estruturas encontradas no mapa");
+        y += CONTROL_SIZE + CONTROL_GAP;
         if (clientMultiworld.canManageProfiles()) {
             clientWorldButton = addRenderableWidget(new MapIconButton(
                 x, y, WORLD_PROFILE_ICON, Texts.translatable(
@@ -2382,6 +2405,7 @@ public final class FullscreenMapScreen extends ConfluxScreen {
         drawPlayerTrail(matrices, frame);
         annotations.drawAnnotations(draw, mouseX, mouseY, frame);
         drawStructures(draw, mouseX, mouseY, frame);
+        drawSeedcrackerObservations(draw, frame);
         drawPortals(draw, mouseX, mouseY, frame);
         MapNavigationOverlay.draw(
             draw, mouseX, mouseY, frame, font(), companion.waypointsAllowed(),
@@ -3696,6 +3720,42 @@ public final class FullscreenMapScreen extends ConfluxScreen {
                         this.font, label, labelX, labelY, TEXT_COLOR
                     );
                 }
+            }
+        }
+    }
+
+    /** Draws the persisted SeedCracker observations through the map's current projection. */
+    private void drawSeedcrackerObservations(final GuiDraw draw, final MapFrameContext frame) {
+        if (!config.seedcrackerFoundStructuresVisible || !viewingLiveWorld()) return;
+        final var manager = SeedCracker.get().getWorldDataManager();
+        final List<WorldDataGroup> groups = manager.getGroups();
+        final String dimension = viewSession().dimension().toString();
+        final MapProjection projection = frame.projection();
+        final MapProjection.WorldBlockBounds visible = projection.visibleWorldBlockBounds(-64, 320);
+        final double minX = visible.minX() - 32.0;
+        final double maxX = visible.maxX() + 32.0;
+        final double minZ = visible.minZ() - 32.0;
+        final double maxZ = visible.maxZ() + 32.0;
+        for (final WorldDataBlock block : manager.getBlocks()) {
+            if (!dimension.equals(block.dimensionId)) continue;
+            for (final var observation : block.observations) {
+                if (!"feature".equals(observation.kind)) continue;
+                final String groupId = observation.groupId == null ? block.defaultGroupId : observation.groupId;
+                final double worldX = observation.chunkX * 16.0 + 8.0;
+                final double worldZ = observation.chunkZ * 16.0 + 8.0;
+                if (worldX < minX || worldX > maxX || worldZ < minZ || worldZ > maxZ) continue;
+                final double worldY = projection.isOblique()
+                    ? frame.groundYOrRef(worldX, worldZ) : projection.centerY();
+                final MapProjection.ScreenPoint point = projection.project(worldX, worldY, worldZ);
+                final int color = groupId == null ? 0xFFFFD45C
+                    : groups.stream().anyMatch(group -> group.id.equals(groupId)) ? 0xFF65D6C5 : 0xFFFF805C;
+                final float left = point.x() - 4.0f;
+                final float top = point.y() - 4.0f;
+                GuiShapes.fillRect(draw.matrices(), left, top, 8, 8, (color & 0x00FFFFFF) | 0x66000000);
+                GuiShapes.fillRect(draw.matrices(), left, top, 8, 1, color);
+                GuiShapes.fillRect(draw.matrices(), left, top + 7, 8, 1, color);
+                GuiShapes.fillRect(draw.matrices(), left, top, 1, 8, color);
+                GuiShapes.fillRect(draw.matrices(), left + 7, top, 1, 8, color);
             }
         }
     }

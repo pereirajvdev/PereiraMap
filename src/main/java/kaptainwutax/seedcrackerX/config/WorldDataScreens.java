@@ -181,7 +181,7 @@ public final class WorldDataScreens {
         private void rebuild() {
             clearWidgets();
             int x = left();
-            button("Criar mundo lÃ³gico", x, 48, 180,
+            button("Adicionar mundo", x, 48, 180,
                     () -> Minecraft.getInstance().gui.setScreen(new GroupName(this, null, "")));
             List<WorldDataGroup> groups = manager().getGroups();
             int pages = Math.max(1, (groups.size() + 7) / 8);
@@ -213,15 +213,21 @@ public final class WorldDataScreens {
             int x = left();
             info("ID: " + group.id, x, 48, 520);
             info("Dimensao: " + (group.dimensionId == null ? "qualquer dimensao compativel" : group.dimensionId), x, 74, 520);
-            info("Blocos: " + group.blockIds.size() + " | Contextos de analise: " + manager().getAnalysisContexts(groupId).size(), x, 100, 520);
-            button("Associar blocos existentes", x, 170, 230,
+            List<WorldAnalysisContext> contexts = manager().getAnalysisContexts(groupId);
+            int observationCount = manager().getObservationsForGroup(groupId).size();
+            double currentBits = contexts.stream().mapToDouble(context -> context.storage.getBaseBits()).max().orElse(0.0D);
+            double requiredBits = contexts.stream().mapToDouble(context -> context.storage.getWantedBits()).max().orElse(32.0D);
+            info("Blocos: " + group.blockIds.size() + " | Observacoes: " + observationCount, x, 100, 520);
+            info(String.format(java.util.Locale.ROOT, "Progresso real do calculo: %.1f / %.1f bits base", currentBits, requiredBits), x, 126, 520);
+            info("O requisito vem do DataStorage do SeedCracker; outras fases podem precisar de mais dados.", x, 150, 540);
+            button("Associar blocos existentes", x, 180, 230,
                     () -> Minecraft.getInstance().gui.setScreen(new Blocks(this, groupId)));
-            button("Estruturas / grupos individuais", x + 238, 170, 230,
+            button("Estruturas / grupos individuais", x + 238, 180, 230,
                     () -> Minecraft.getInstance().gui.setScreen(new Observations(this, null)));
-            button("Renomear", x, 199, 110,
+            button("Renomear", x, 209, 110,
                     () -> Minecraft.getInstance().gui.setScreen(new GroupName(this, groupId, group.name)));
-            button("Excluir grupo", x + 118, 199, 120, () -> { manager().deleteGroup(groupId); Minecraft.getInstance().gui.setScreen(parent); });
-            int y = 232;
+            button("Excluir grupo", x + 118, 209, 120, () -> { manager().deleteGroup(groupId); Minecraft.getInstance().gui.setScreen(parent); });
+            int y = 242;
             for (String blockId : group.blockIds.stream().limit(4).toList()) {
                 WorldDataBlock block = manager().getBlocks().stream().filter(item -> item.id.equals(blockId)).findFirst().orElse(null);
                 if (block != null) info(block.id + " | " + dimensionName(block) + " | " + block.sourceServer, x, y, 520);

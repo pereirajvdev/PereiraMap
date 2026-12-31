@@ -427,6 +427,8 @@ public final class ConfluxConfig {
     public int waypointLabelScalePercent = DEFAULT_WAYPOINT_LABEL_SCALE_PERCENT;
     /** Waypoint icon plate size on the fullscreen map in pixels; the minimap scales proportionally. */
     public int waypointMapIconSize = DEFAULT_WAYPOINT_MAP_ICON_SIZE;
+    /** Show the SeedCracker worlds and their current analysis progress beside the minimap. */
+    public boolean worldManagerHudEnabled = true;
 
     /** Master toggle for activated-portal markers (nether/end portals, end gateways) on both map surfaces. */
     public boolean portalMarkersEnabled = true;
@@ -645,6 +647,7 @@ public final class ConfluxConfig {
         c.waypointListDefaultDimension = waypointListDefaultDimension;
         c.waypointLabelScalePercent = waypointLabelScalePercent;
         c.waypointMapIconSize = waypointMapIconSize;
+        c.worldManagerHudEnabled = worldManagerHudEnabled;
         c.predictionEnabled = predictionEnabled;
         c.predictionBackend = predictionBackend;
         c.predictionNetworkSync = predictionNetworkSync;

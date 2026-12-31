@@ -350,6 +350,10 @@ final class ConfigRows {
                         ? "confluxmap.screen.config.minimap.disabled_by_server"
                         : null
                 );
+                y = addToggleRow(
+                    y, "confluxmap.config.minimap.world_manager_hud",
+                    () -> config.worldManagerHudEnabled, v -> config.worldManagerHudEnabled = v
+                );
                 y = addActionRow(
                     y,
                     "confluxmap.config.minimap.position",

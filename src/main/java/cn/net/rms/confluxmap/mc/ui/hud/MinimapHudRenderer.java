@@ -87,6 +87,7 @@ public final class MinimapHudRenderer {
     private final MinimapMarkerPainter markerPainter;
     private final MinimapRadarPainter radarPainter;
     private final MinimapChromePainter chromePainter;
+    private final WorldManagerHudPainter worldManagerPainter;
 
     public MinimapHudRenderer(
         final Minecraft client,
@@ -129,6 +130,7 @@ public final class MinimapHudRenderer {
         this.chromePainter = new MinimapChromePainter(
             client, config, layerSelector, liveTerrainPaused
         );
+        this.worldManagerPainter = new WorldManagerHudPainter(client, config);
     }
 
     public void register() {
@@ -378,6 +380,7 @@ public final class MinimapHudRenderer {
             matrices, player, centerX, centerY, contentSize, rotate, tickDelta, minimapBlocksPerPixel, fadeAlpha
         );
         chromePainter.drawInfoText(draw, player, x0, y0, size, fadeAlpha);
+        worldManagerPainter.draw(draw, x0, y0, size, fadeAlpha);
     }
 
     private AnnotationProjection annotationProjection(

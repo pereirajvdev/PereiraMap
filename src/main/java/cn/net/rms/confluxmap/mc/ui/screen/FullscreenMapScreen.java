@@ -753,6 +753,12 @@ public final class FullscreenMapScreen extends ConfluxScreen {
             FullscreenMapToolPanel.Group.ACTIONS
         );
         y += CONTROL_SIZE + CONTROL_GAP;
+        final MapIconButton seedcrackerButton = addRenderableWidget(new MapIconButton(
+            x, y, STRUCTURE_SEARCH_ICON, Texts.literal("Gerenciar estruturas e mundos"),
+            ignored -> openChildScreen(WorldDataScreens.root(this))
+        ));
+        annotationTooltips.put(seedcrackerButton, "Gerenciar estruturas e mundos");
+        y += CONTROL_SIZE + CONTROL_GAP;
         final MapIconButton settingsButton = addRenderableWidget(new MapIconButton(
             x,
             y,
@@ -1339,13 +1345,6 @@ public final class FullscreenMapScreen extends ConfluxScreen {
         ));
         trackExpansionButton(timelineButton);
         annotationTooltips.put(timelineButton, key);
-        y += CONTROL_SIZE + CONTROL_GAP;
-        final MapIconButton seedcrackerButton = addRenderableWidget(new MapIconButton(
-            x, y, STRUCTURE_SEARCH_ICON, Texts.literal("Gerenciar estruturas e mundos"),
-            ignored -> openChildScreen(WorldDataScreens.root(this))
-        ));
-        trackExpansionButton(seedcrackerButton);
-        annotationTooltips.put(seedcrackerButton, "Gerenciar estruturas e mundos");
         y += CONTROL_SIZE + CONTROL_GAP;
         final MapIconButton foundStructuresButton = addRenderableWidget(new MapIconButton(
             x, y, MAP_SETTINGS_ICON, Texts.literal("Estruturas encontradas no mapa"), ignored -> {

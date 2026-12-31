@@ -43,6 +43,9 @@ public class TimeMachine {
     private final LCG inverseLCG = LCG.JAVA.combine(-2);
     public volatile boolean isRunning = false;
     public volatile boolean shouldTerminate = false;
+    /** Percent for the current expensive seed-search phase, updated by the worker threads. */
+    public volatile float searchProgress;
+    public volatile String searchPhase = "IDLE";
     public List<Integer> pillarSeeds = null;
     public Set<Long> structureSeeds = new HashSet<>();
     public Set<Long> worldSeeds = new HashSet<>();
@@ -99,6 +102,8 @@ public class TimeMachine {
 
     protected boolean pokePillars() {
         if (this.pillarSeeds != null || this.dataStorage.pillarData == null) return false;
+        this.searchPhase = "PILLARS";
+        this.searchProgress = 0.0F;
         this.pillarSeeds = new ArrayList<>();
 
         Log.debug("====================================");
@@ -109,7 +114,9 @@ public class TimeMachine {
                 Log.printSeed("tmachine.foundPillarSeed", pillarSeed);
                 this.pillarSeeds.add(pillarSeed);
             }
+            if ((pillarSeed & 255) == 255) this.searchProgress = (pillarSeed + 1) * 100.0F / (1 << 16);
         }
+        if (!this.shouldTerminate) this.searchProgress = 100.0F;
 
         if (!this.pillarSeeds.isEmpty()) {
             Log.warn("tmachine.pillarSeedSearchFinished");
@@ -122,6 +129,8 @@ public class TimeMachine {
 
     protected boolean pokeLifting() {
         if (!this.structureSeeds.isEmpty() || this.dataStorage.getLiftingBits() < 40F) return false;
+        this.searchPhase = "LIFTING";
+        this.searchProgress = 0.0F;
         List<UniformStructure.Data<?>> dataList = new ArrayList<>();
 
         for (DataStorage.Entry<Feature.Data<?>> e : this.dataStorage.baseSeedData) {
@@ -187,6 +196,9 @@ public class TimeMachine {
         if (this.pillarSeeds == null || !this.structureSeeds.isEmpty() ||
                 this.dataStorage.getBaseBits() < this.dataStorage.getWantedBits()) return false;
 
+        this.searchPhase = "STRUCTURES";
+        this.searchProgress = 0.0F;
+
         List<Feature.Data<?>> cache = new ArrayList<>();
 
         for (DataStorage.Entry<Feature.Data<?>> entry : this.dataStorage.baseSeedData) {
@@ -197,7 +209,10 @@ public class TimeMachine {
             }
         }
 
-        for (int pillarSeed : this.pillarSeeds) {
+        final int pillarCount = this.pillarSeeds.size();
+        for (int pillarIndex = 0; pillarIndex < pillarCount; pillarIndex++) {
+            final int pillarSeed = this.pillarSeeds.get(pillarIndex);
+            final int currentPillarIndex = pillarIndex;
             Log.debug("====================================");
             Log.warn("tmachine.lookingForStructureSeeds", pillarSeed);
 
@@ -216,6 +231,8 @@ public class TimeMachine {
                     for (long partialWorldSeed = lower; partialWorldSeed < upper && !this.shouldTerminate; partialWorldSeed++) {
                         if ((partialWorldSeed & ((1 << 27) - 1)) == 0) {
                             progressListener.addPercent(3.125F, true);
+                            this.searchProgress = Math.min(100.0F,
+                                (currentPillarIndex + progressListener.getProgress() / 100.0F) * 100.0F / pillarCount);
                         }
 
                         long seed = this.timeMachine(partialWorldSeed, pillarSeed);
@@ -253,7 +270,10 @@ public class TimeMachine {
             }
 
             progressListener.addPercent(0.0F, true);
+            this.searchProgress = Math.min(100.0F, (pillarIndex + 1) * 100.0F / pillarCount);
         }
+
+        if (!this.shouldTerminate) this.searchProgress = 100.0F;
 
         if (!this.structureSeeds.isEmpty()) {
             Log.warn("tmachine.structureSeedSearchFinished");
@@ -267,6 +287,9 @@ public class TimeMachine {
     protected boolean pokeBiomes() {
         if (this.structureSeeds.isEmpty() || this.worldSeeds.size() == 1) return false;
         if (this.structureSeeds.size() > 1000) return false;
+
+        this.searchPhase = "BIOMES";
+        this.searchProgress = 0.0F;
 
         Log.debug("====================================");
 

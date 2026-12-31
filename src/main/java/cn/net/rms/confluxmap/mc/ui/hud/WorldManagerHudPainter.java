@@ -7,6 +7,7 @@ import cn.net.rms.confluxmap.mc.ui.GuiDraw;
 import kaptainwutax.seedcrackerX.SeedCracker;
 import kaptainwutax.seedcrackerX.cracker.storage.WorldAnalysisContext;
 import kaptainwutax.seedcrackerX.cracker.storage.WorldDataGroup;
+import kaptainwutax.seedcrackerX.cracker.storage.TimeMachine;
 import net.minecraft.client.Minecraft;
 
 import java.util.List;
@@ -15,7 +16,7 @@ import java.util.Locale;
 /** Active World and seed-search progress rendered in the minimap HUD pass. */
 final class WorldManagerHudPainter {
     private static final int PANEL_WIDTH = 194;
-    private static final int PANEL_HEIGHT = 48;
+    private static final int PANEL_HEIGHT = 60;
     private static final int TEXT = 0xFFF2F2F5;
     private static final int MUTED = 0xFFB9BAC5;
     private static final int ACTIVE = 0xFF78D8C6;
@@ -63,16 +64,51 @@ final class WorldManagerHudPainter {
         final double wantedBits = contexts.stream()
             .mapToDouble(context -> context.storage.getWantedBits()).max().orElse(32.0D);
         final double missingBits = Math.max(0.0D, wantedBits - currentBits);
+        final WorldAnalysisContext progressContext = contexts.stream()
+            .max((left, right) -> Double.compare(left.storage.getBaseBits(), right.storage.getBaseBits()))
+            .orElse(null);
+        final TimeMachine timeMachine = progressContext == null
+            ? null : progressContext.storage.getTimeMachine();
 
         draw.drawTextWithShadow(client.font, fit("Mundo: " + activeWorld.name, PANEL_WIDTH - 14),
             panelX + 7, panelY + 5, Argb.scaleAlpha(ACTIVE, alpha));
         draw.drawTextWithShadow(client.font, fit("Estruturas encontradas: " + structuresFound, PANEL_WIDTH - 14),
             panelX + 7, panelY + 19, Argb.scaleAlpha(TEXT, alpha));
-        final String progress = missingBits > 0.0D
-            ? String.format(Locale.ROOT, "Faltam %.1f bits base", missingBits)
-            : "Limiar de bits base atingido";
-        draw.drawTextWithShadow(client.font, fit(progress, PANEL_WIDTH - 14), panelX + 7, panelY + 32,
-            Argb.scaleAlpha(MUTED, alpha));
+        if (missingBits > 0.0D) {
+            final String remaining = String.format(Locale.ROOT, "Faltam %.1f bits base", missingBits);
+            draw.drawTextWithShadow(client.font, fit(remaining, PANEL_WIDTH - 14), panelX + 7, panelY + 32,
+                Argb.scaleAlpha(MUTED, alpha));
+            return;
+        }
+
+        final float progress = timeMachine == null ? 0.0F
+            : Math.max(0.0F, Math.min(100.0F, timeMachine.searchProgress));
+        final String stage = timeMachine == null ? "Aguardando calculo" : switch (timeMachine.searchPhase) {
+            case "PILLARS" -> "Buscando pilares";
+            case "STRUCTURES" -> "Buscando structure seeds";
+            case "BIOMES" -> "Buscando world seed";
+            case "LIFTING" -> "Calculando structure seeds";
+            default -> timeMachine.isRunning ? "Calculando seed" : "Aguardando calculo";
+        };
+        final boolean determinate = timeMachine != null
+            && ("PILLARS".equals(timeMachine.searchPhase) || "STRUCTURES".equals(timeMachine.searchPhase));
+        draw.drawTextWithShadow(client.font,
+            fit(stage + (determinate ? "  " + String.format(Locale.ROOT, "%.0f%%", progress) : "..."),
+                PANEL_WIDTH - 14),
+            panelX + 7, panelY + 32, Argb.scaleAlpha(MUTED, alpha));
+        final int barX = panelX + 7;
+        final int barY = panelY + 46;
+        final int barWidth = PANEL_WIDTH - 14;
+        GuiShapes.fillRect(matrices, barX, barY, barWidth, 6, Argb.scaleAlpha(0xFF343641, alpha));
+        if (determinate && progress > 0.0F) {
+            GuiShapes.fillRect(matrices, barX, barY, Math.max(1, (int) (barWidth * progress / 100.0F)), 6,
+                Argb.scaleAlpha(ACTIVE, alpha));
+        } else if (!determinate && timeMachine != null && timeMachine.isRunning) {
+            final int segmentWidth = Math.max(24, barWidth / 4);
+            final int travel = Math.max(1, barWidth - segmentWidth);
+            final int segmentX = barX + (int) ((System.currentTimeMillis() / 16L) % travel);
+            GuiShapes.fillRect(matrices, segmentX, barY, segmentWidth, 6, Argb.scaleAlpha(ACTIVE, alpha));
+        }
     }
 
     private String fit(final String value, final int maxWidth) {

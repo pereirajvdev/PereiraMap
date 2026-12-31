@@ -24,4 +24,8 @@ public class ProgressListener {
         this.progress += percent;
     }
 
+    public synchronized float getProgress() {
+        return this.progress;
+    }
+
 }

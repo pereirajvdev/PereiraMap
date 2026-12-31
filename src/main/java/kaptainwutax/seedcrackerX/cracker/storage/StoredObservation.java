@@ -11,6 +11,8 @@ public final class StoredObservation {
     public int chunkX;
     public int chunkZ;
     public String groupId;
+    /** Sequential numeric identity inside the owning World; zero means not assigned. */
+    public int worldSequenceId;
     public JsonObject payload;
 
     public StoredObservation() {

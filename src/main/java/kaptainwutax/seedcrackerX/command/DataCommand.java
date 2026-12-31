@@ -2,11 +2,13 @@ package kaptainwutax.seedcrackerX.command;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.seedfinding.mcfeature.structure.RegionStructure;
 import kaptainwutax.seedcrackerX.SeedCracker;
 import kaptainwutax.seedcrackerX.config.StructureSave;
 import kaptainwutax.seedcrackerX.cracker.DataAddedEvent;
 import kaptainwutax.seedcrackerX.cracker.storage.DataStorage;
+import kaptainwutax.seedcrackerX.cracker.storage.WorldDataGroup;
 import kaptainwutax.seedcrackerX.util.Log;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
@@ -24,7 +26,7 @@ public class DataCommand extends ClientCommand {
     @Override
     public void build(LiteralArgumentBuilder<FabricClientCommandSource> builder) {
         builder.then(literal("clear")
-                .executes(this::clear)
+                .then(argument("world", StringArgumentType.greedyString()).executes(this::clearWorld))
         );
 
         builder.then(literal("bits")
@@ -36,10 +38,22 @@ public class DataCommand extends ClientCommand {
         );
     }
 
-    public int clear(CommandContext<FabricClientCommandSource> context) {
-        SeedCracker.get().reset();
+    private int clearWorld(CommandContext<FabricClientCommandSource> context) {
+        String requestedWorld = StringArgumentType.getString(context, "world").trim();
+        WorldDataGroup world = SeedCracker.get().getWorldDataManager().getGroups().stream()
+                .filter(group -> group.id.equals(requestedWorld))
+                .findFirst()
+                .orElseGet(() -> SeedCracker.get().getWorldDataManager().getGroups().stream()
+                        .filter(group -> group.name.equalsIgnoreCase(requestedWorld))
+                        .findFirst().orElse(null));
+        if (world == null) {
+            sendFeedback("Unknown World: " + requestedWorld, ChatFormatting.RED);
+            return 0;
+        }
 
-        sendFeedback(Language.getInstance().getOrDefault("data.clearData"), ChatFormatting.GREEN);
+        int clearedStructures = SeedCracker.get().getWorldDataManager().clearWorldData(world.id);
+        sendFeedback(Language.getInstance().getOrDefault("data.clearWorldData")
+                .formatted(clearedStructures, world.name), ChatFormatting.GREEN);
         return 0;
     }
 

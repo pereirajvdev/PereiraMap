@@ -123,7 +123,8 @@ public final class WorldDataRepository {
         for (StoredObservation observation : block.observations) {
             if (observation == null || observation.id == null || observation.id.isBlank()
                     || observation.kind == null || observation.type == null || observation.dimensionId == null
-                    || observation.payload == null || !observationIds.add(observation.id)) return false;
+                    || observation.worldSequenceId < 0 || observation.payload == null
+                    || !observationIds.add(observation.id)) return false;
         }
         return true;
     }

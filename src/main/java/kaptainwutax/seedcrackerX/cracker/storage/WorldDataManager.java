@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -45,6 +46,7 @@ public final class WorldDataManager {
         this.activeGroupId = this.groups.stream().filter(group -> group.active && !group.archived)
             .map(group -> group.id).findFirst().orElse(null);
         rebuildGroupBlockLinks();
+        for (WorldDataGroup group : this.groups) normalizeStructureIds(group.id);
         markAnalysisDirty();
         rebuildGroupAnalyses();
     }
@@ -318,11 +320,47 @@ public final class WorldDataManager {
     public synchronized void setBlockDefaultGroup(String blockId, String groupId) {
         WorldDataBlock block = requireBlock(blockId);
         if (groupId != null) requireGroup(groupId);
+        String previousGroupId = block.defaultGroupId;
         block.defaultGroupId = groupId;
+        normalizeStructureIds(previousGroupId);
+        normalizeStructureIds(groupId);
         persist(block);
         rebuildGroupBlockLinks();
         saveGroups();
         markAnalysisDirty();
+    }
+
+    /** Removes all stored solver observations owned by one World and rebuilds its analysis from zero. */
+    public synchronized int clearWorldData(String groupId) {
+        WorldDataGroup world = requireGroup(groupId);
+        int clearedStructures = 0;
+        for (WorldDataBlock block : blocks) {
+            boolean blockChanged = false;
+            for (int index = block.observations.size() - 1; index >= 0; index--) {
+                StoredObservation observation = block.observations.get(index);
+                String effectiveGroupId = observation.groupId == null ? block.defaultGroupId : observation.groupId;
+                if (!groupId.equals(effectiveGroupId)) continue;
+                if ("feature".equals(observation.kind)) clearedStructures++;
+                block.observations.remove(index);
+                blockChanged = true;
+            }
+
+            boolean blockBelongsToWorld = groupId.equals(block.defaultGroupId)
+                || world.worldId != null && world.worldId.equals(block.worldId);
+            if (blockChanged || blockBelongsToWorld) {
+                DataStorage previous = runtimeStorage.remove(block.id);
+                if (previous != null) previous.getTimeMachine().terminate();
+                runtimeStorage.put(block.id, createRuntimeStorage(block));
+                if (blockChanged) saveBlockDirect(block);
+            }
+        }
+
+        normalizeStructureIds(groupId);
+        rebuildGroupBlockLinks();
+        saveGroups();
+        markAnalysisDirty();
+        rebuildGroupAnalyses();
+        return clearedStructures;
     }
 
     public synchronized void associateBlocks(String groupId, Collection<String> blockIds) {
@@ -354,7 +392,11 @@ public final class WorldDataManager {
         StoredObservation observation = block.observations.stream()
                 .filter(item -> item.id.equals(observationId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown observation " + observationId));
+        String previousGroupId = observation.groupId == null ? block.defaultGroupId : observation.groupId;
         observation.groupId = groupId;
+        String nextGroupId = groupId == null ? block.defaultGroupId : groupId;
+        normalizeStructureIds(previousGroupId);
+        normalizeStructureIds(nextGroupId);
         persist(block);
         rebuildGroupBlockLinks();
         saveGroups();
@@ -368,11 +410,15 @@ public final class WorldDataManager {
         Set<String> found = new HashSet<>();
         for (StoredObservation observation : block.observations) if (ids.contains(observation.id)) found.add(observation.id);
         if (!found.equals(ids)) throw new IllegalArgumentException("One or more observations do not belong to block " + blockId);
+        Set<String> affectedGroups = new LinkedHashSet<>();
         for (StoredObservation observation : block.observations) {
             if (ids.contains(observation.id)) {
+                affectedGroups.add(observation.groupId == null ? block.defaultGroupId : observation.groupId);
                 observation.groupId = groupId;
             }
         }
+        affectedGroups.add(groupId);
+        affectedGroups.forEach(this::normalizeStructureIds);
         persist(block);
         rebuildGroupBlockLinks();
         saveGroups();
@@ -419,19 +465,21 @@ public final class WorldDataManager {
     }
 
     private DataStorage storageFor(WorldDataBlock block) {
-        return runtimeStorage.computeIfAbsent(block.id, ignored -> {
-            DataStorage storage = new DataStorage();
-            WorldDataCodec.restore(block, storage);
-            storage.setAnalysisEnabled(!isBlockGroupManaged(block));
-            storage.setMutationListener(() -> {
-                synchronized (WorldDataManager.this) {
-                    captureForWorld(block, storage);
-                    persist(block);
-                    markAnalysisDirty();
-                }
-            });
-            return storage;
+        return runtimeStorage.computeIfAbsent(block.id, ignored -> createRuntimeStorage(block));
+    }
+
+    private DataStorage createRuntimeStorage(WorldDataBlock block) {
+        DataStorage storage = new DataStorage();
+        WorldDataCodec.restore(block, storage);
+        storage.setAnalysisEnabled(!isBlockGroupManaged(block));
+        storage.setMutationListener(() -> {
+            synchronized (WorldDataManager.this) {
+                captureForWorld(block, storage);
+                persist(block);
+                markAnalysisDirty();
+            }
         });
+        return storage;
     }
 
     private void persist(WorldDataBlock block) {
@@ -448,13 +496,72 @@ public final class WorldDataManager {
         Set<String> existing = new HashSet<>();
         for (StoredObservation observation : block.observations) existing.add(observation.id);
         WorldDataCodec.capture(block, storage);
-        if (block.worldId == null) return;
-        WorldDataGroup owner = findWorld(block.worldId);
+        WorldDataGroup owner = requireOptionalGroup(block.defaultGroupId);
+        if (owner == null && block.worldId != null) owner = findWorld(block.worldId);
         if (owner == null) return;
         for (StoredObservation observation : block.observations) {
             if (!existing.contains(observation.id) && observation.groupId == null) {
                 observation.groupId = owner.id;
             }
+        }
+        normalizeStructureIds(owner.id);
+    }
+
+    private void normalizeStructureIds(String groupId) {
+        if (groupId == null) {
+            for (WorldDataBlock block : blocks) {
+                boolean changed = false;
+                for (StoredObservation observation : block.observations) {
+                    if ("feature".equals(observation.kind) && observation.worldSequenceId != 0
+                        && observation.groupId == null && block.defaultGroupId == null) {
+                        observation.worldSequenceId = 0;
+                        changed = true;
+                    }
+                }
+                if (changed) saveBlockDirect(block);
+            }
+            return;
+        }
+
+        List<WorldStructureRef> structures = new ArrayList<>();
+        Set<WorldDataBlock> changedBlocks = new LinkedHashSet<>();
+        for (WorldDataBlock block : blocks) {
+            for (StoredObservation observation : block.observations) {
+                if (!"feature".equals(observation.kind)) continue;
+                String effectiveGroupId = observation.groupId == null ? block.defaultGroupId : observation.groupId;
+                if (groupId.equals(effectiveGroupId)) {
+                    structures.add(new WorldStructureRef(block, observation));
+                } else if (effectiveGroupId == null && observation.worldSequenceId != 0) {
+                    observation.worldSequenceId = 0;
+                    changedBlocks.add(block);
+                }
+            }
+        }
+        structures.sort(Comparator
+            .comparingInt((WorldStructureRef ref) -> ref.observation.worldSequenceId > 0 ? 0 : 1)
+            .thenComparingInt(ref -> ref.observation.worldSequenceId > 0
+                ? ref.observation.worldSequenceId : Integer.MAX_VALUE)
+            .thenComparingLong(ref -> ref.block.createdAt)
+            .thenComparingInt(ref -> ref.observation.chunkX)
+            .thenComparingInt(ref -> ref.observation.chunkZ)
+            .thenComparing(ref -> ref.observation.type)
+            .thenComparing(ref -> ref.observation.id));
+        for (int index = 0; index < structures.size(); index++) {
+            WorldStructureRef ref = structures.get(index);
+            int nextId = index + 1;
+            if (ref.observation.worldSequenceId != nextId) {
+                ref.observation.worldSequenceId = nextId;
+                changedBlocks.add(ref.block);
+            }
+        }
+        for (WorldDataBlock block : changedBlocks) saveBlockDirect(block);
+    }
+
+    private void saveBlockDirect(WorldDataBlock block) {
+        try {
+            repository.saveBlock(block);
+        } catch (IOException | IllegalArgumentException e) {
+            LOGGER.error("Could not save World structure IDs for data block {}", block.id, e);
         }
     }
 
@@ -607,6 +714,8 @@ public final class WorldDataManager {
     }
 
     private record ObservationSource(String blockId, StoredObservation observation, Long blockHash) {}
+
+    private record WorldStructureRef(WorldDataBlock block, StoredObservation observation) {}
 }
 
 

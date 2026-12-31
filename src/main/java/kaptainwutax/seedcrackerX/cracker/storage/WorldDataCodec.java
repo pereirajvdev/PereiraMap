@@ -43,8 +43,11 @@ public final class WorldDataCodec {
 
     public static synchronized void capture(WorldDataBlock block, DataStorage storage) {
         Map<String, String> groupAssignments = new HashMap<>();
+        Map<String, Integer> worldSequenceIds = new HashMap<>();
         for (StoredObservation old : block.observations) {
-            if (old != null && old.id != null && old.groupId != null) groupAssignments.put(old.id, old.groupId);
+            if (old == null || old.id == null) continue;
+            if (old.groupId != null) groupAssignments.put(old.id, old.groupId);
+            if (old.worldSequenceId > 0) worldSequenceIds.put(old.id, old.worldSequenceId);
         }
 
         List<StoredObservation> snapshot = new ArrayList<>();
@@ -79,7 +82,10 @@ public final class WorldDataCodec {
             snapshot.add(new StoredObservation("hash:world", "hashed_seed", "world_seed_hash", block.dimensionId,
                     0, 0, null, payload));
         }
-        for (StoredObservation observation : snapshot) observation.groupId = groupAssignments.get(observation.id);
+        for (StoredObservation observation : snapshot) {
+            observation.groupId = groupAssignments.get(observation.id);
+            observation.worldSequenceId = worldSequenceIds.getOrDefault(observation.id, 0);
+        }
         block.observations = snapshot;
     }
 

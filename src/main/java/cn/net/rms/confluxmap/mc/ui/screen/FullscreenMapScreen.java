@@ -2404,7 +2404,7 @@ public final class FullscreenMapScreen extends ConfluxScreen {
         drawPlayerTrail(matrices, frame);
         annotations.drawAnnotations(draw, mouseX, mouseY, frame);
         drawStructures(draw, mouseX, mouseY, frame);
-        drawSeedcrackerObservations(draw, frame);
+        drawSeedcrackerObservations(draw, mouseX, mouseY, frame);
         drawPortals(draw, mouseX, mouseY, frame);
         MapNavigationOverlay.draw(
             draw, mouseX, mouseY, frame, font(), companion.waypointsAllowed(),
@@ -3724,7 +3724,9 @@ public final class FullscreenMapScreen extends ConfluxScreen {
     }
 
     /** Draws the persisted SeedCracker observations through the map's current projection. */
-    private void drawSeedcrackerObservations(final GuiDraw draw, final MapFrameContext frame) {
+    private void drawSeedcrackerObservations(
+        final GuiDraw draw, final int mouseX, final int mouseY, final MapFrameContext frame
+    ) {
         if (!config.seedcrackerFoundStructuresVisible || !viewingLiveWorld()) return;
         final var manager = SeedCracker.get().getWorldDataManager();
         final List<WorldDataGroup> groups = manager.getGroups();
@@ -3737,6 +3739,10 @@ public final class FullscreenMapScreen extends ConfluxScreen {
         final double maxX = visible.maxX() + 32.0;
         final double minZ = visible.minZ() - 32.0;
         final double maxZ = visible.maxZ() + 32.0;
+        String hoveredId = null;
+        float hoveredX = 0.0F;
+        float hoveredY = 0.0F;
+        double bestHoverDistance = 7.0D;
         for (final WorldDataBlock block : manager.getBlocks()) {
             if (!dimension.equals(block.dimensionId)) continue;
             for (final var observation : block.observations) {
@@ -3758,6 +3764,26 @@ public final class FullscreenMapScreen extends ConfluxScreen {
                 GuiShapes.fillRect(draw.matrices(), left, top + 7, 8, 1, color);
                 GuiShapes.fillRect(draw.matrices(), left, top, 1, 8, color);
                 GuiShapes.fillRect(draw.matrices(), left + 7, top, 1, 8, color);
+                if (observation.worldSequenceId > 0) {
+                    final double hoverDistance = Math.hypot(mouseX - point.x(), mouseY - point.y());
+                    if (hoverDistance <= bestHoverDistance) {
+                        bestHoverDistance = hoverDistance;
+                        hoveredId = Integer.toString(observation.worldSequenceId);
+                        hoveredX = point.x();
+                        hoveredY = point.y();
+                    }
+                }
+            }
+        }
+        if (hoveredId != null) {
+            final String label = "ID " + hoveredId;
+            final float labelX = hoveredX + 6.0F;
+            final float labelY = hoveredY - 4.0F;
+            final MapOverlayBounds labelBounds = MapOverlayBounds.text(
+                labelX, labelY, font().width(label), font().lineHeight
+            );
+            if (!mapOverlayIntersectsUi(labelBounds)) {
+                draw.drawTextWithShadow(font(), label, labelX, labelY, TEXT_COLOR);
             }
         }
     }

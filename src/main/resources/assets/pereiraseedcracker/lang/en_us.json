@@ -46,6 +46,7 @@
   "finishedSearchNoResult": "Finished search with no results.",
   "crossCompare": "Cross-compared seeds and reduced to ${SEED}.",
   "data.clearData": "Cleared data storage",
+  "data.clearWorldData": "Cleared %s structures and seed observations in World %s",
   "data.collectedBits": "You currently have collected %s bits out of %s.",
   "data.collectedLiftingBits": "You currently have collected %s bits from liftable structures out of %s.",
   "data.restoreStructures": "Restored %s structure/s",

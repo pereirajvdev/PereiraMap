@@ -414,6 +414,14 @@ final class MinimapMarkerPainter {
         final float cos = (float) Math.cos(radians);
         final float sin = (float) Math.sin(radians);
         final float limit = size / 2f - 4f;
+        final double mouseX = client.mouseHandler.xpos() * client.getWindow().getGuiScaledWidth()
+            / (double) client.getWindow().getScreenWidth();
+        final double mouseY = client.mouseHandler.ypos() * client.getWindow().getGuiScaledHeight()
+            / (double) client.getWindow().getScreenHeight();
+        String hoveredId = null;
+        float hoveredX = 0.0F;
+        float hoveredY = 0.0F;
+        double bestHoverDistance = 6.0D;
         for (final var block : manager.getBlocks()) {
             if (!dimension.equals(block.dimensionId)) continue;
             for (final var observation : block.observations) {
@@ -425,9 +433,24 @@ final class MinimapMarkerPainter {
                 final float sx = dx * cos - dz * sin;
                 final float sy = dx * sin + dz * cos;
                 if (Math.hypot(sx, sy) > limit) continue;
-                GuiShapes.fillRect(draw.matrices(), centerX + sx - 3, centerY + sy - 3, 6, 6,
+                final float markerX = centerX + sx;
+                final float markerY = centerY + sy;
+                GuiShapes.fillRect(draw.matrices(), markerX - 3, markerY - 3, 6, 6,
                     Argb.scaleAlpha(0xFFFFD45C, alpha));
+                if (observation.worldSequenceId > 0) {
+                    final double hoverDistance = Math.hypot(mouseX - markerX, mouseY - markerY);
+                    if (hoverDistance <= bestHoverDistance) {
+                        bestHoverDistance = hoverDistance;
+                        hoveredId = Integer.toString(observation.worldSequenceId);
+                        hoveredX = markerX;
+                        hoveredY = markerY;
+                    }
+                }
             }
+        }
+        if (hoveredId != null) {
+            draw.drawTextWithShadow(client.font, "ID " + hoveredId, hoveredX + 5, hoveredY - 4,
+                Argb.scaleAlpha(0xFFFFFFFF, alpha));
         }
     }
 

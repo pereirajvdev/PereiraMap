@@ -3728,6 +3728,8 @@ public final class FullscreenMapScreen extends ConfluxScreen {
         if (!config.seedcrackerFoundStructuresVisible || !viewingLiveWorld()) return;
         final var manager = SeedCracker.get().getWorldDataManager();
         final List<WorldDataGroup> groups = manager.getGroups();
+        final String activeGroupId = manager.getActiveGroupId();
+        if (activeGroupId == null) return;
         final String dimension = viewSession().dimension().toString();
         final MapProjection projection = frame.projection();
         final MapProjection.WorldBlockBounds visible = projection.visibleWorldBlockBounds(-64, 320);
@@ -3740,6 +3742,7 @@ public final class FullscreenMapScreen extends ConfluxScreen {
             for (final var observation : block.observations) {
                 if (!"feature".equals(observation.kind)) continue;
                 final String groupId = observation.groupId == null ? block.defaultGroupId : observation.groupId;
+                if (!activeGroupId.equals(groupId)) continue;
                 final double worldX = observation.chunkX * 16.0 + 8.0;
                 final double worldZ = observation.chunkZ * 16.0 + 8.0;
                 if (worldX < minX || worldX > maxX || worldZ < minZ || worldZ > maxZ) continue;

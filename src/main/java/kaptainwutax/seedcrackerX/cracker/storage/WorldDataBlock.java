@@ -14,6 +14,8 @@ public final class WorldDataBlock {
     public String sourceServer;
     public String dimensionId;
     public String dimensionType;
+    /** Shared World identity captured when this block's observations were collected. */
+    public String worldId;
     public long createdAt;
     public String defaultGroupId;
     public boolean legacy;

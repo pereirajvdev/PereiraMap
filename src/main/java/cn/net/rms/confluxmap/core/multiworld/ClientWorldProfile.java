@@ -16,6 +16,7 @@ public final class ClientWorldProfile {
     private List<Binding> bindings;
     private boolean recognitionDisabled;
     private String velocityServerName;
+    private boolean archived;
 
     ClientWorldProfile() {
         // Gson
@@ -38,6 +39,14 @@ public final class ClientWorldProfile {
 
     public String displayName() {
         return displayName;
+    }
+
+    public boolean archived() {
+        return archived;
+    }
+
+    void setArchived(final boolean value) {
+        archived = value;
     }
 
     public int bindingCount() {

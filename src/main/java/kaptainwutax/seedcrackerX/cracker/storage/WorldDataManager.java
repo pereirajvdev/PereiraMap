@@ -42,7 +42,8 @@ public final class WorldDataManager {
         this.repository = repository;
         this.blocks.addAll(repository.loadBlocks());
         this.groups.addAll(repository.loadGroups());
-        this.activeGroupId = this.groups.stream().filter(group -> group.active).map(group -> group.id).findFirst().orElse(null);
+        this.activeGroupId = this.groups.stream().filter(group -> group.active && !group.archived)
+            .map(group -> group.id).findFirst().orElse(null);
         rebuildGroupBlockLinks();
         markAnalysisDirty();
         rebuildGroupAnalyses();
@@ -78,6 +79,11 @@ public final class WorldDataManager {
         WorldDataBlock block = new WorldDataBlock(uniqueBlockId(), currentSessionId,
                 sourceServer == null || sourceServer.isBlank() ? "unknown" : sourceServer,
                 dimensionId, type.skybox().name().toLowerCase(java.util.Locale.ROOT), System.currentTimeMillis());
+        WorldDataGroup activeWorld = requireOptionalGroup(activeGroupId);
+        if (activeWorld != null) {
+            block.worldId = activeWorld.worldId;
+            block.defaultGroupId = activeWorld.id;
+        }
         blocks.add(block);
         activeBlock = block;
         storageFor(block);
@@ -118,7 +124,7 @@ public final class WorldDataManager {
     }
 
     public synchronized List<WorldDataGroup> getGroups() {
-        return List.copyOf(groups);
+        return groups.stream().filter(group -> !group.archived).toList();
     }
 
     public synchronized String getActiveGroupId() {
@@ -129,7 +135,25 @@ public final class WorldDataManager {
         if (groupId != null) requireGroup(groupId);
         activeGroupId = groupId;
         for (WorldDataGroup group : groups) group.active = group.id.equals(groupId);
+        if (activeBlock != null) {
+            WorldDataGroup selectedWorld = requireOptionalGroup(groupId);
+            if (selectedWorld != null) {
+                activeBlock.worldId = selectedWorld.worldId;
+                persist(activeBlock);
+                rebuildGroupBlockLinks();
+                markAnalysisDirty();
+            }
+        }
         saveGroups();
+        if (groupId != null) {
+            WorldDataGroup group = requireGroup(groupId);
+            if (group.worldId != null && group.serverContextId != null) {
+                cn.net.rms.confluxmap.ConfluxMapClient app = cn.net.rms.confluxmap.ConfluxMapClient.get();
+                if (app != null && app.clientMultiworldService() != null) {
+                    app.clientMultiworldService().selectWorldFromSeedcracker(group.serverContextId, group.worldId);
+                }
+            }
+        }
     }
 
     /** Read-only source observations effective for the requested logical world. */
@@ -150,16 +174,118 @@ public final class WorldDataManager {
         String groupId;
         do groupId = UUID.randomUUID().toString(); while (findGroup(groupId) != null);
         WorldDataGroup group = new WorldDataGroup(groupId, normalized, dimensionId, System.currentTimeMillis());
+        group.serverContextId = currentPereiraContext();
         groups.add(group);
         saveGroups();
         markAnalysisDirty();
+        syncWorldToPereira(group);
         return group;
+    }
+
+    /** Creates or finds the Seedcracker side of a shared PereiraMap World identity. */
+    public synchronized WorldDataGroup ensureWorld(String worldId, String name, String serverContextId) {
+        if (worldId == null || worldId.isBlank()) throw new IllegalArgumentException("worldId is required");
+        WorldDataGroup linked = groups.stream().filter(group -> worldId.equals(group.worldId)).findFirst().orElse(null);
+        if (linked != null) {
+            boolean changed = false;
+            if (linked.archived) {
+                linked.archived = false;
+                changed = true;
+            }
+            if (name != null && !name.isBlank() && !linked.name.equals(name.trim())) {
+                linked.name = name.trim();
+                changed = true;
+            }
+            if (serverContextId != null && !serverContextId.isBlank()
+                && !serverContextId.equals(linked.serverContextId)) {
+                linked.serverContextId = serverContextId;
+                changed = true;
+            }
+            if (changed) saveGroups();
+            return linked;
+        }
+        String id = worldId;
+        if (findGroup(id) != null) {
+            do id = UUID.randomUUID().toString(); while (findGroup(id) != null);
+        }
+        WorldDataGroup created = new WorldDataGroup(id, requireName(name), null, System.currentTimeMillis());
+        created.worldId = worldId;
+        created.serverContextId = serverContextId;
+        if (groups.stream().anyMatch(group -> !group.archived && !worldId.equals(group.worldId)
+            && group.serverContextId == null && group.name.equalsIgnoreCase(created.name))) {
+            created.migrationConflict = "Legacy same-name World kept separate; confirm identity before merging";
+            LOGGER.warn("World identity migration conflict for '{}': a legacy World has the same name; records remain separate",
+                created.name);
+        }
+        groups.add(created);
+        saveGroups();
+        markAnalysisDirty();
+        syncWorldToPereira(created);
+        return created;
+    }
+
+    public synchronized WorldDataGroup findWorld(String worldId) {
+        if (worldId == null) return null;
+        return groups.stream().filter(group -> worldId.equals(group.worldId)).findFirst().orElse(null);
+    }
+
+    /** Renames a World by its shared stable identity. */
+    public synchronized boolean renameWorld(String worldId, String name) {
+        WorldDataGroup group = findWorld(worldId);
+        if (group == null) return false;
+        group.name = requireName(name);
+        saveGroups();
+        syncWorldRenameToPereira(group);
+        return true;
     }
 
     public synchronized void renameGroup(String groupId, String name) {
         WorldDataGroup group = requireGroup(groupId);
         group.name = requireName(name);
         saveGroups();
+        syncWorldRenameToPereira(group);
+    }
+
+    private static String currentPereiraContext() {
+        cn.net.rms.confluxmap.ConfluxMapClient app = cn.net.rms.confluxmap.ConfluxMapClient.get();
+        return app == null || app.clientMultiworldService() == null ? null
+            : app.clientMultiworldService().currentServerId().orElse(null);
+    }
+
+    private static void syncWorldToPereira(WorldDataGroup group) {
+        if (group.serverContextId == null || group.worldId == null) return;
+        cn.net.rms.confluxmap.ConfluxMapClient app = cn.net.rms.confluxmap.ConfluxMapClient.get();
+        if (app != null && app.clientMultiworldService() != null) {
+            app.clientMultiworldService().ensureWorldFromSeedcracker(
+                group.serverContextId, group.worldId, group.name
+            );
+        }
+    }
+
+    private static void syncWorldRenameToPereira(WorldDataGroup group) {
+        if (group.serverContextId == null || group.worldId == null) return;
+        cn.net.rms.confluxmap.ConfluxMapClient app = cn.net.rms.confluxmap.ConfluxMapClient.get();
+        if (app != null && app.clientMultiworldService() != null) {
+            app.clientMultiworldService().renameWorldFromSeedcracker(
+                group.serverContextId, group.worldId, group.name
+            );
+        }
+    }
+
+    private static void syncWorldArchiveToPereira(WorldDataGroup group) {
+        if (group.serverContextId == null || group.worldId == null) return;
+        cn.net.rms.confluxmap.ConfluxMapClient app = cn.net.rms.confluxmap.ConfluxMapClient.get();
+        if (app != null && app.clientMultiworldService() != null) {
+            app.clientMultiworldService().archiveWorldFromSeedcracker(group.serverContextId, group.worldId);
+        }
+    }
+
+    private static void syncWorldSelectionToPereira(WorldDataGroup group) {
+        if (group.serverContextId == null || group.worldId == null) return;
+        cn.net.rms.confluxmap.ConfluxMapClient app = cn.net.rms.confluxmap.ConfluxMapClient.get();
+        if (app != null && app.clientMultiworldService() != null) {
+            app.clientMultiworldService().selectWorldFromSeedcracker(group.serverContextId, group.worldId);
+        }
     }
 
     public synchronized void setGroupDimension(String groupId, String dimensionId) {
@@ -170,29 +296,23 @@ public final class WorldDataManager {
     }
 
     public synchronized void deleteGroup(String groupId) {
-        requireGroup(groupId);
-        groups.removeIf(group -> group.id.equals(groupId));
+        WorldDataGroup deleted = requireGroup(groupId);
+        deleted.archived = true;
         if (groupId.equals(activeGroupId)) {
-            activeGroupId = groups.isEmpty() ? null : groups.getFirst().id;
-            for (WorldDataGroup group : groups) group.active = group.id.equals(activeGroupId);
-        }
-        for (WorldDataBlock block : blocks) {
-            boolean changed = false;
-            if (groupId.equals(block.defaultGroupId)) {
-                block.defaultGroupId = null;
-                changed = true;
+            activeGroupId = groups.stream().filter(group -> !group.archived)
+                .map(group -> group.id).findFirst().orElse(null);
+            for (WorldDataGroup group : groups) group.active = !group.archived && group.id.equals(activeGroupId);
+            WorldDataGroup next = requireOptionalGroup(activeGroupId);
+            if (activeBlock != null && next != null) {
+                activeBlock.worldId = next.worldId;
+                persist(activeBlock);
             }
-            for (StoredObservation observation : block.observations) {
-                if (groupId.equals(observation.groupId)) {
-                    observation.groupId = null;
-                    changed = true;
-                }
-            }
-            if (changed) persist(block);
         }
-        rebuildGroupBlockLinks();
         saveGroups();
         markAnalysisDirty();
+        syncWorldArchiveToPereira(deleted);
+        WorldDataGroup next = requireOptionalGroup(activeGroupId);
+        if (next != null) syncWorldSelectionToPereira(next);
     }
 
     public synchronized void setBlockDefaultGroup(String blockId, String groupId) {
@@ -305,7 +425,7 @@ public final class WorldDataManager {
             storage.setAnalysisEnabled(!isBlockGroupManaged(block));
             storage.setMutationListener(() -> {
                 synchronized (WorldDataManager.this) {
-                    WorldDataCodec.capture(block, storage);
+                    captureForWorld(block, storage);
                     persist(block);
                     markAnalysisDirty();
                 }
@@ -317,10 +437,24 @@ public final class WorldDataManager {
     private void persist(WorldDataBlock block) {
         try {
             DataStorage storage = runtimeStorage.get(block.id);
-            if (storage != null) WorldDataCodec.capture(block, storage);
+            if (storage != null) captureForWorld(block, storage);
             repository.saveBlock(block);
         } catch (IOException | IllegalArgumentException e) {
             LOGGER.error("Could not save data block {}", block.id, e);
+        }
+    }
+
+    private void captureForWorld(WorldDataBlock block, DataStorage storage) {
+        Set<String> existing = new HashSet<>();
+        for (StoredObservation observation : block.observations) existing.add(observation.id);
+        WorldDataCodec.capture(block, storage);
+        if (block.worldId == null) return;
+        WorldDataGroup owner = findWorld(block.worldId);
+        if (owner == null) return;
+        for (StoredObservation observation : block.observations) {
+            if (!existing.contains(observation.id) && observation.groupId == null) {
+                observation.groupId = owner.id;
+            }
         }
     }
 
@@ -454,13 +588,17 @@ public final class WorldDataManager {
 
     private WorldDataGroup requireGroup(String groupId) {
         WorldDataGroup group = findGroup(groupId);
-        if (group == null) throw new IllegalArgumentException("Unknown group " + groupId);
+        if (group == null || group.archived) throw new IllegalArgumentException("Unknown world " + groupId);
         return group;
     }
 
     private WorldDataGroup findGroup(String groupId) {
         if (groupId == null) return null;
         return groups.stream().filter(group -> group.id.equals(groupId)).findFirst().orElse(null);
+    }
+
+    private WorldDataGroup requireOptionalGroup(String groupId) {
+        return groupId == null ? null : findGroup(groupId);
     }
 
     private static String requireName(String name) {

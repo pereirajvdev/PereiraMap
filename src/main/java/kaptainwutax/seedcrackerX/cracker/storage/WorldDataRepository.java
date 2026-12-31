@@ -84,6 +84,9 @@ public final class WorldDataRepository {
         for (WorldDataGroup group : file.groups) {
             if (group != null && group.id != null && !group.id.isBlank() && group.name != null && ids.add(group.id)) {
                 if (group.blockIds == null) group.blockIds = new java.util.LinkedHashSet<>();
+                // Older group records had no shared World identity. Keep their durable group ID
+                // as the stable identity; do not infer a server context from a matching name.
+                if (group.worldId == null || group.worldId.isBlank()) group.worldId = group.id;
                 valid.add(group);
             }
         }

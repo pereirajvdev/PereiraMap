@@ -328,6 +328,9 @@ public final class ClientMultiworldService {
             return;
         }
         resolver.nameServerWorld(serverId, worldId, name);
+        final var manager = kaptainwutax.seedcrackerX.SeedCracker.get() == null ? null
+            : kaptainwutax.seedcrackerX.SeedCracker.get().getWorldDataManager();
+        if (manager != null) manager.renameWorld(worldId, name);
     }
 
     /** Session writes stay suspended while an explicit cache migration drains the old cache. */
@@ -437,9 +440,25 @@ public final class ClientMultiworldService {
     }
 
     public Optional<ClientWorldProfile> currentProfile() {
-        return resolution.state() == ClientWorldResolution.State.RESOLVED
-            ? Optional.of(resolution.profile())
-            : Optional.empty();
+        if (companionWorldIdentityAuthoritative() && serverId != null) {
+            final String worldId = companion.companionWorldId();
+            if (worldId != null) {
+                final var manager = kaptainwutax.seedcrackerX.SeedCracker.get() == null ? null
+                    : kaptainwutax.seedcrackerX.SeedCracker.get().getWorldDataManager();
+                if (manager != null) {
+                    final String name = companionWorldName().orElseGet(() -> companionWorlds().stream()
+                        .filter(CompanionWorldView::current).findFirst()
+                        .map(world -> "World " + world.ordinal()).orElse("World"));
+                    final var world = manager.ensureWorld(worldId, name, serverId);
+                    if (!world.id.equals(manager.getActiveGroupId())) manager.selectGroup(world.id);
+                }
+            }
+            return Optional.empty();
+        }
+        if (resolution.state() != ClientWorldResolution.State.RESOLVED) return Optional.empty();
+        final ClientWorldProfile profile = resolution.profile();
+        syncSeedcrackerWorld(profile);
+        return Optional.of(profile);
     }
 
     public void select(final String profileId) {
@@ -452,6 +471,7 @@ public final class ClientMultiworldService {
         pendingVelocityServerName = null;
         lockProfile(resolution.profile());
         observationGeneration++;
+        syncSeedcrackerWorld(resolution.profile());
     }
 
     public void createAndSelect(final String displayName) {
@@ -465,11 +485,82 @@ public final class ClientMultiworldService {
         }
         lockProfile(resolution.profile());
         observationGeneration++;
+        syncSeedcrackerWorld(resolution.profile());
     }
 
     public void rename(final String profileId, final String displayName) {
         requireConnection();
         resolver.rename(serverId, profileId, displayName);
+        syncSeedcrackerRename(profileId, displayName);
+    }
+
+    /** Adds a Seedcracker-created World to the current PereiraMap server namespace. */
+    public void ensureWorldFromSeedcracker(
+        final String contextId, final String worldId, final String name
+    ) {
+        if (contextId == null || worldId == null || worldId.isBlank()) return;
+        resolver.ensureWorld(contextId, worldId, name, null);
+    }
+
+    /** Applies a Seedcracker World rename in the matching PereiraMap namespace. */
+    public void renameWorldFromSeedcracker(
+        final String contextId, final String worldId, final String name
+    ) {
+        if (contextId == null || worldId == null || name == null || name.isBlank()) return;
+        if (aliases != null && aliases.companionWorlds(contextId).contains(worldId)) {
+            resolver.nameServerWorld(contextId, worldId, name);
+            return;
+        }
+        if (contextId.equals(currentServerId().orElse(null)) && companionWorldIdentityAuthoritative()
+            && worldId.equals(companion.companionWorldId())) {
+            resolver.nameServerWorld(contextId, worldId, name);
+            return;
+        }
+        if (profilesForContext(contextId).stream().anyMatch(profile -> profile.id().equals(worldId))) {
+            resolver.rename(contextId, worldId, name);
+        } else {
+            resolver.ensureWorld(contextId, worldId, name, null);
+        }
+    }
+
+    /** Hides a Seedcracker-deleted World while preserving its profile and map storage. */
+    public void archiveWorldFromSeedcracker(final String contextId, final String worldId) {
+        if (contextId == null || worldId == null) return;
+        if (aliases != null && aliases.companionWorlds(contextId).contains(worldId)) return;
+        if (contextId.equals(currentServerId().orElse(null)) && companionWorldIdentityAuthoritative()
+            && worldId.equals(companion.companionWorldId())) return;
+        final boolean current = resolution.state() == ClientWorldResolution.State.RESOLVED
+            && contextId.equals(serverId) && resolution.profile().id().equals(worldId);
+        if (resolver.archiveWorld(contextId, worldId) && current) {
+            clearProfileLock();
+            resolution = ClientWorldResolution.ambiguous();
+            observationGeneration++;
+        }
+    }
+
+    private List<ClientWorldProfile> profilesForContext(final String contextId) {
+        return resolver.profiles(contextId);
+    }
+
+    /** Reflects a Seedcracker World selection when that ID exists in this server namespace. */
+    public void selectWorldFromSeedcracker(final String contextId, final String worldId) {
+        if (contextId == null || worldId == null || !contextId.equals(currentServerId().orElse(null))) return;
+        if (profiles().stream().anyMatch(profile -> profile.id().equals(worldId))) select(worldId);
+    }
+
+    private void syncSeedcrackerWorld(final ClientWorldProfile profile) {
+        if (serverId == null || companionWorldIdentityAuthoritative()) return;
+        final var manager = kaptainwutax.seedcrackerX.SeedCracker.get() == null ? null
+            : kaptainwutax.seedcrackerX.SeedCracker.get().getWorldDataManager();
+        if (manager == null) return;
+        final var world = manager.ensureWorld(profile.id(), profile.displayName(), serverId);
+        if (!world.id.equals(manager.getActiveGroupId())) manager.selectGroup(world.id);
+    }
+
+    private void syncSeedcrackerRename(final String worldId, final String name) {
+        final var manager = kaptainwutax.seedcrackerX.SeedCracker.get() == null ? null
+            : kaptainwutax.seedcrackerX.SeedCracker.get().getWorldDataManager();
+        if (manager != null) manager.renameWorld(worldId, name);
     }
 
     public void clearBindings(final String profileId) {

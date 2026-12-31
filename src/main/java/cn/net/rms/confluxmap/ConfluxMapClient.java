@@ -500,6 +500,7 @@ public final class ConfluxMapClient implements ClientModInitializer {
             )
         );
         ClientTickEvents.END_CLIENT_TICK.register(ignored -> mapExportService.tick());
+        ClientTickEvents.END_CLIENT_TICK.register(ignored -> clientMultiworldService.currentProfile());
         xaeroImportService = new XaeroImportService(
             mapWorlds, regionCache, mutations, cacheRoot, new XaeroSnapshotBaker(client), ConfluxMapMod.LOGGER
         );

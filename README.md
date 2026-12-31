@@ -12,13 +12,13 @@ Use JDK 25 and run:
 
 The output is `build/libs/pereiramap-1.0.0.jar`. Fabric API and Cloth Config are required runtime mods. Mod Menu and MaLiLib are compile-only compatibility integrations.
 
-## Seedcracker and groups
+## Worlds and Seedcracker
 
-The original capture, Finder, observation codec, TimeMachine, and seed-finding dependency revisions are retained. World data stays in the existing block and group repository. On first start after migration, `config/pereiraseedcracker/data` moves to `config/pereiramap/data` if the new location does not yet exist.
+The original capture, Finder, observation codec, TimeMachine, and seed-finding dependency revisions are retained. Seedcracker's existing group records now carry the shared World ID and server context; the old storage format remains readable. On first start after migration, `config/pereiraseedcracker/data` moves to `config/pereiramap/data` if the new location does not yet exist.
 
-Groups keep block defaults and individual observation overrides. The selected group is a field in the existing `groups.json`; it does not introduce another store. Each analysis context owns a distinct `DataStorage` and `TimeMachine`. The map marker provider reads structure observations from that group's repository view and returns markers to ConfluxMap's existing renderer. It does not write waypoint copies.
+Worlds keep block defaults and individual observation overrides. The active World remains in the existing `groups.json`; it does not introduce another Seedcracker store. Each analysis context owns a distinct `DataStorage` and `TimeMachine`. PereiraMap and Seedcracker share stable IDs for linked Worlds, and the active World's found structures appear on both maps without creating waypoint copies. Deleting a linked World archives its identity while retaining the stored structures and observations.
 
-Open the group manager with `/pereiramap groups` (also available from the Seedcracker world-data screen). Select a group there; its structures appear on the minimap and fullscreen map in their stored dimension.
+Open the World manager with `/pereiramap groups` (also available from the Seedcracker world-data screen). Selecting a World updates the active selection in both systems when the World belongs to the connected server context.
 
 ## Integration notes
 

@@ -374,6 +374,9 @@ public final class MinimapHudRenderer {
         chromePainter.drawCardinals(draw, centerX, centerY, contentSize, mapAngle, fadeAlpha);
         markerPainter.drawPortalMarkers(draw, centerX, centerY, contentSize, mapAngle, player, minimapBlocksPerPixel, fadeAlpha);
         markerPainter.drawWaypointMarkers(draw, centerX, centerY, contentSize, mapAngle, player, minimapBlocksPerPixel, fadeAlpha);
+        markerPainter.drawSeedcrackerWorldMarkers(
+            draw, centerX, centerY, contentSize, mapAngle, player, minimapBlocksPerPixel, fadeAlpha
+        );
         markerPainter.drawCustomMarkers(draw, centerX, centerY, contentSize, mapAngle, player, minimapBlocksPerPixel, fadeAlpha);
         markerPainter.drawCameraMarker(matrices, player, centerX, centerY, rotate, fadeAlpha);
         markerPainter.drawLocalPlayerMarker(

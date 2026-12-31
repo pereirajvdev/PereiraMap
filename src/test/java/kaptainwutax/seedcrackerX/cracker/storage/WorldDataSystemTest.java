@@ -4,7 +4,9 @@ import com.google.gson.JsonObject;
 import com.seedfinding.mccore.version.MCVersion;
 import com.seedfinding.mcfeature.structure.DesertPyramid;
 import com.seedfinding.mcfeature.structure.Structure;
+import com.seedfinding.mccore.version.MCVersion;
 import kaptainwutax.seedcrackerX.Features;
+import kaptainwutax.seedcrackerX.cracker.decorator.Dungeon;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -77,6 +79,74 @@ class WorldDataSystemTest {
         manager.associateObservations(block.id, Set.of("village-one", "temple-one"), first.id);
         assertEquals(first.id, manager.getEffectiveGroupId(block.id, "village-one"));
         assertEquals(first.id, manager.getEffectiveGroupId(block.id, "temple-one"));
+    }
+
+    @Test
+    void sharedWorldIdentityIsStableAndIdempotentAcrossSeedcrackerWrites() {
+        WorldDataManager manager = new WorldDataManager(new WorldDataRepository(temp));
+        WorldDataGroup first = manager.ensureWorld("world-01", "over1", "server-a");
+        WorldDataGroup again = manager.ensureWorld("world-01", "over1", "server-a");
+        assertSame(first, again);
+        assertEquals("world-01", again.worldId);
+        assertEquals("server-a", again.serverContextId);
+        assertEquals(1, manager.getGroups().size());
+        assertTrue(manager.renameWorld("world-01", "renamed"));
+        assertEquals("renamed", manager.findWorld("world-01").name);
+    }
+
+    @Test
+    void sameNamedLegacyWorldIsKeptSeparateAndMarkedForReview() {
+        WorldDataManager manager = new WorldDataManager(new WorldDataRepository(temp));
+        WorldDataGroup legacy = manager.createGroup("over1", null);
+
+        WorldDataGroup linked = manager.ensureWorld("world-new", "over1", "server-a");
+
+        assertNotEquals(legacy.id, linked.id);
+        assertNotEquals(legacy.worldId, linked.worldId);
+        assertNotNull(linked.migrationConflict);
+        assertEquals(2, manager.getGroups().size());
+    }
+
+    @Test
+    void sharedWorldIdentityAndContextSurviveRepositoryReload() {
+        WorldDataRepository repository = new WorldDataRepository(temp);
+        WorldDataManager manager = new WorldDataManager(repository);
+        manager.ensureWorld("world-02", "over2", "server-b");
+
+        WorldDataGroup loaded = new WorldDataManager(repository).findWorld("world-02");
+        assertNotNull(loaded);
+        assertEquals("over2", loaded.name);
+        assertEquals("server-b", loaded.serverContextId);
+    }
+
+    @Test
+    void deletingWorldArchivesItWithoutDroppingItsObservations() throws Exception {
+        WorldDataRepository repository = new WorldDataRepository(temp);
+        WorldDataBlock block = block("block_archive", "session_archive", "minecraft:overworld", "overworld");
+        block.observations.add(feature("village-archive", "Village", 4, 9));
+        repository.saveBlock(block);
+        WorldDataManager manager = new WorldDataManager(repository);
+        WorldDataGroup world = manager.ensureWorld("world-archive", "over1", "server-a");
+        manager.setBlockDefaultGroup(block.id, world.id);
+
+        manager.deleteGroup(world.id);
+
+        assertTrue(manager.getGroups().isEmpty());
+        assertNotNull(manager.findWorld("world-archive"));
+        assertTrue(manager.findWorld("world-archive").archived);
+        assertEquals("village-archive", repository.loadBlocks().getFirst().observations.getFirst().id);
+        assertEquals(world.id, repository.loadBlocks().getFirst().defaultGroupId);
+    }
+
+    @Test
+    void codecSkipsIncompleteDungeonObservationInsteadOfCrashingCapture() {
+        DataStorage storage = new DataStorage();
+        Dungeon dungeon = new Dungeon(MCVersion.v1_20_1);
+        storage.restoreBaseData(dungeon.at(20, 32, 30, null, null, null, null));
+        WorldDataBlock block = block("block_incomplete_dungeon", "session_dungeon", "server", "overworld");
+
+        assertDoesNotThrow(() -> WorldDataCodec.capture(block, storage));
+        assertTrue(block.observations.isEmpty());
     }
 
     @Test

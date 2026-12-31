@@ -49,8 +49,13 @@ public final class WorldDataCodec {
 
         List<StoredObservation> snapshot = new ArrayList<>();
         for (DataStorage.Entry<Feature.Data<?>> entry : storage.snapshotBaseData()) {
-            StoredObservation observation = encodeFeature(entry.data, block.dimensionId);
-            if (observation != null) snapshot.add(observation);
+            try {
+                StoredObservation observation = encodeFeature(entry.data, block.dimensionId);
+                if (observation != null) snapshot.add(observation);
+            } catch (RuntimeException e) {
+                LOGGER.warn("Skipping incomplete {} observation in block {}", entry.data == null
+                    || entry.data.feature == null ? "unknown" : entry.data.feature.getClass().getSimpleName(), block.id, e);
+            }
         }
         for (DataStorage.Entry<BiomeData> entry : storage.snapshotBiomeData()) {
             BiomeData data = entry.data;
@@ -138,6 +143,9 @@ public final class WorldDataCodec {
             payload.addProperty("blockZ", gateway.blockZ);
             payload.addProperty("height", gateway.height);
         } else if (data instanceof Dungeon.Data dungeon) {
+            // Finder results can be published while their optional sampled dimensions are not
+            // available. Such a result is still useful to the live solver, but is not durable yet.
+            if (dungeon.size == null || dungeon.heightContext == null || dungeon.biome == null) return null;
             payload.addProperty("blockX", dungeon.blockX);
             payload.addProperty("blockZ", dungeon.blockZ);
             payload.addProperty("blockY", dungeon.getBlockY());

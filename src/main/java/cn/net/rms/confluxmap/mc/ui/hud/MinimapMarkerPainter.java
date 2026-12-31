@@ -21,6 +21,7 @@ import cn.net.rms.confluxmap.mc.ui.PlayerMarkerRenderer;
 import cn.net.rms.confluxmap.mc.ui.PlayerTrailRenderer;
 import cn.net.rms.confluxmap.mc.ui.UiResourceTheme;
 import cn.net.rms.confluxmap.mc.ui.WaypointMarkerRenderer;
+import kaptainwutax.seedcrackerX.SeedCracker;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
@@ -394,6 +395,39 @@ final class MinimapMarkerPainter {
                 markerHalfSize, alpha, false,
                 WaypointVerticalRelation.between(marker.y(), player.y())
             );
+        }
+    }
+
+    /** Seedcracker observations owned by the active shared World. */
+    void drawSeedcrackerWorldMarkers(
+        final GuiDraw draw, final float centerX, final float centerY, final int size,
+        final float mapAngle, final PlayerView player, final float blocksPerPixel, final float alpha
+    ) {
+        if (!config.seedcrackerFoundStructuresVisible || SeedCracker.get() == null
+            || SeedCracker.get().getWorldDataManager() == null) return;
+        final var manager = SeedCracker.get().getWorldDataManager();
+        final String activeGroupId = manager.getActiveGroupId();
+        if (activeGroupId == null) return;
+        final String dimension = gameBridge.session().dimension().toString();
+        final float scale = 1f / blocksPerPixel;
+        final double radians = Math.toRadians(mapAngle);
+        final float cos = (float) Math.cos(radians);
+        final float sin = (float) Math.sin(radians);
+        final float limit = size / 2f - 4f;
+        for (final var block : manager.getBlocks()) {
+            if (!dimension.equals(block.dimensionId)) continue;
+            for (final var observation : block.observations) {
+                if (!"feature".equals(observation.kind)) continue;
+                final String groupId = observation.groupId == null ? block.defaultGroupId : observation.groupId;
+                if (!activeGroupId.equals(groupId)) continue;
+                final float dx = (float) ((observation.chunkX * 16.0 + 8.0 - player.x()) * scale);
+                final float dz = (float) ((observation.chunkZ * 16.0 + 8.0 - player.z()) * scale);
+                final float sx = dx * cos - dz * sin;
+                final float sy = dx * sin + dz * cos;
+                if (Math.hypot(sx, sy) > limit) continue;
+                GuiShapes.fillRect(draw.matrices(), centerX + sx - 3, centerY + sy - 3, 6, 6,
+                    Argb.scaleAlpha(0xFFFFD45C, alpha));
+            }
         }
     }
 

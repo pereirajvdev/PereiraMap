@@ -36,7 +36,7 @@ public final class ClientWorldProfileResolver {
         final String serverId,
         final ClientWorldObservation observation
     ) {
-        final List<ClientWorldProfile> profiles = registry.mutableProfiles(serverId);
+        final List<ClientWorldProfile> profiles = activeProfiles(serverId);
         if (profiles.isEmpty()) {
             return ClientWorldResolution.resolved(create(serverId, "world", observation));
         }
@@ -85,7 +85,7 @@ public final class ClientWorldProfileResolver {
             return ClientWorldResolution.ambiguous();
         }
         final long seedHash = observation.seedHash().getAsLong();
-        final long matchingProfiles = registry.mutableProfiles(serverId).stream()
+        final long matchingProfiles = activeProfiles(serverId).stream()
             .filter(profile -> profile.matchesSeed(seedHash))
             .limit(2)
             .count();
@@ -108,7 +108,7 @@ public final class ClientWorldProfileResolver {
         final boolean mayAdoptUnresolvedLegacyProfile
     ) {
         final String normalized = VelocityServerListParser.normalizeServerName(serverName);
-        final List<ClientWorldProfile> profiles = registry.mutableProfiles(serverId);
+        final List<ClientWorldProfile> profiles = activeProfiles(serverId);
         final List<ClientWorldProfile> exact = profiles.stream()
             .filter(profile -> profile.matchesVelocityServer(normalized))
             .limit(2L)
@@ -186,7 +186,7 @@ public final class ClientWorldProfileResolver {
         final String profileId,
         final ClientWorldObservation observation
     ) {
-        final List<ClientWorldProfile> profiles = registry.mutableProfiles(serverId);
+        final List<ClientWorldProfile> profiles = activeProfiles(serverId);
         final ClientWorldProfile profile = requireProfile(profiles, profileId);
         if (observation.seedHash().isPresent()) {
             for (final ClientWorldProfile other : profiles) {
@@ -206,7 +206,7 @@ public final class ClientWorldProfileResolver {
         final ClientWorldObservation observation
     ) {
         if (observation.seedHash().isPresent()) {
-            for (final ClientWorldProfile profile : registry.mutableProfiles(serverId)) {
+            for (final ClientWorldProfile profile : activeProfiles(serverId)) {
                 profile.unbind(observation);
             }
         }
@@ -217,7 +217,47 @@ public final class ClientWorldProfileResolver {
     }
 
     public List<ClientWorldProfile> profiles(final String serverId) {
-        return registry.profiles(serverId);
+        return activeProfiles(serverId);
+    }
+
+    /** Ensures a Seedcracker-created World has the same stable ID in this server namespace. */
+    public ClientWorldProfile ensureWorld(
+        final String serverId, final String worldId, final String name,
+        final ClientWorldObservation observation
+    ) {
+        final List<ClientWorldProfile> profiles = registry.mutableProfiles(serverId);
+        for (final ClientWorldProfile profile : profiles) {
+            if (profile.id().equals(worldId)) {
+                profile.setArchived(false);
+                profile.rename(name);
+                if (observation != null) profile.bind(observation);
+                onChange.run();
+                return profile;
+            }
+        }
+        final ClientWorldProfile profile = new ClientWorldProfile(
+            worldId, nextStorageId(), requireName(name)
+        );
+        if (observation != null) profile.bind(observation);
+        profiles.add(profile);
+        onChange.run();
+        return profile;
+    }
+
+    /** Archives a World identity while keeping its map storage and historical bindings on disk. */
+    public boolean archiveWorld(final String serverId, final String worldId) {
+        for (final ClientWorldProfile profile : registry.mutableProfiles(serverId)) {
+            if (profile.id().equals(worldId)) {
+                profile.setArchived(true);
+                onChange.run();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<ClientWorldProfile> activeProfiles(final String serverId) {
+        return registry.profiles(serverId).stream().filter(profile -> !profile.archived()).toList();
     }
 
     /**
@@ -286,7 +326,7 @@ public final class ClientWorldProfileResolver {
         final UUID id = ids.get();
         final List<ClientWorldProfile> profiles = registry.mutableProfiles(serverId);
         final ClientWorldProfile profile = new ClientWorldProfile(
-            id.toString(), storageId, "World " + (profiles.size() + 1)
+            id.toString(), storageId, "World " + (activeProfiles(serverId).size() + 1)
         );
         profile.bind(observation);
         profiles.add(profile);
@@ -298,8 +338,13 @@ public final class ClientWorldProfileResolver {
         return "client-" + ids.get();
     }
 
+    private static String requireName(final String name) {
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("name must not be blank");
+        return name.trim();
+    }
+
     private ClientWorldProfile requireProfile(final String serverId, final String profileId) {
-        return requireProfile(registry.mutableProfiles(serverId), profileId);
+        return requireProfile(activeProfiles(serverId), profileId);
     }
 
     private ClientWorldProfile requireProfile(
@@ -307,6 +352,7 @@ public final class ClientWorldProfileResolver {
         final String profileId
     ) {
         return profiles.stream()
+            .filter(profile -> !profile.archived())
             .filter(profile -> profile.id().equals(profileId))
             .findFirst()
             .orElseThrow(() -> new IllegalArgumentException("unknown client world profile " + profileId));

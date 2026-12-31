@@ -16,7 +16,7 @@ import java.util.Locale;
 /** Active World and seed-search progress rendered in the minimap HUD pass. */
 final class WorldManagerHudPainter {
     private static final int PANEL_WIDTH = 194;
-    private static final int PANEL_HEIGHT = 60;
+    private static final int PANEL_HEIGHT = 72;
     private static final int TEXT = 0xFFF2F2F5;
     private static final int MUTED = 0xFFB9BAC5;
     private static final int ACTIVE = 0xFF78D8C6;
@@ -74,9 +74,12 @@ final class WorldManagerHudPainter {
             panelX + 7, panelY + 5, Argb.scaleAlpha(ACTIVE, alpha));
         draw.drawTextWithShadow(client.font, fit("Estruturas encontradas: " + structuresFound, PANEL_WIDTH - 14),
             panelX + 7, panelY + 19, Argb.scaleAlpha(TEXT, alpha));
+        final String bits = String.format(Locale.ROOT, "Bits encontrados: %.1f / %.1f", currentBits, wantedBits);
+        draw.drawTextWithShadow(client.font, fit(bits, PANEL_WIDTH - 14), panelX + 7, panelY + 32,
+            Argb.scaleAlpha(TEXT, alpha));
         if (missingBits > 0.0D) {
             final String remaining = String.format(Locale.ROOT, "Faltam %.1f bits base", missingBits);
-            draw.drawTextWithShadow(client.font, fit(remaining, PANEL_WIDTH - 14), panelX + 7, panelY + 32,
+            draw.drawTextWithShadow(client.font, fit(remaining, PANEL_WIDTH - 14), panelX + 7, panelY + 45,
                 Argb.scaleAlpha(MUTED, alpha));
             return;
         }
@@ -95,9 +98,9 @@ final class WorldManagerHudPainter {
         draw.drawTextWithShadow(client.font,
             fit(stage + (determinate ? "  " + String.format(Locale.ROOT, "%.0f%%", progress) : "..."),
                 PANEL_WIDTH - 14),
-            panelX + 7, panelY + 32, Argb.scaleAlpha(MUTED, alpha));
+            panelX + 7, panelY + 45, Argb.scaleAlpha(MUTED, alpha));
         final int barX = panelX + 7;
-        final int barY = panelY + 46;
+        final int barY = panelY + 58;
         final int barWidth = PANEL_WIDTH - 14;
         GuiShapes.fillRect(matrices, barX, barY, barWidth, 6, Argb.scaleAlpha(0xFF343641, alpha));
         if (determinate && progress > 0.0F) {
